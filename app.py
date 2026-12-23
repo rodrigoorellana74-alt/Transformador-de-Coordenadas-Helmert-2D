@@ -5,9 +5,9 @@ import pandas as pd
 import streamlit as st
 from helmert import calcular_helmert, transformar
 
-st.set_page_config(page_title="Laboratorio Virtual de Geomensura", page_icon="🌐", layout="wide")
+st.set_page_config(page_title="Transformador de Coordenadas Helmert 2D", page_icon="🌐", layout="wide")
 st.markdown("<style>.block-container{max-width:1200px;padding-top:1.4rem}h1,h2,h3{color:#574332}</style>",unsafe_allow_html=True)
-st.title("🌐 Laboratorio Virtual de Geomensura")
+st.title("🌐 Transformador de Coordenadas Helmert 2D")
 st.caption("Módulo 01 · Helmert 2D · Versión web 1.2 · Rodrigo Orellana Ramírez, Ingeniero Geomensor")
 st.info("Herramienta académica de semejanza plana S1 → S2. No reemplaza una transformación geodésica oficial de datum. Verifica proyección, unidades y calidad de controles.")
 C=['Vertice','Norte S1','Este S1','Norte S2','Este S2']
