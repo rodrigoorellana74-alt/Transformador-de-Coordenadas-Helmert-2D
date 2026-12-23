@@ -8,7 +8,9 @@ from helmert import calcular_helmert, transformar
 st.set_page_config(page_title="Transformador de Coordenadas Helmert 2D", page_icon="🌐", layout="wide")
 st.markdown("<style>.block-container{max-width:1200px;padding-top:1.4rem}h1,h2,h3{color:#574332}</style>",unsafe_allow_html=True)
 st.title("🌐 Transformador de Coordenadas Helmert 2D")
-st.caption("Módulo 01 · Helmert 2D · Versión web 1.2 · Rodrigo Orellana Ramírez, Ingeniero Geomensor")
+st.caption("Módulo 01 · Helmert 2D · Versión web 1.2")
+st.markdown("**Rodrigo Orellana Ramírez**  \nIngeniero Geomensor / Licenciado en Ingeniería Aplicada  \n📧 [rodrigo.orellana74@gmail.com](mailto:rodrigo.orellana74@gmail.com)")
+st.caption("Si tienes consultas, comentarios o sugerencias para mejorar esta herramienta académica, puedes escribirme al correo indicado.")
 st.info("Herramienta académica de semejanza plana S1 → S2. No reemplaza una transformación geodésica oficial de datum. Verifica proyección, unidades y calidad de controles.")
 C=['Vertice','Norte S1','Este S1','Norte S2','Este S2']
 T=['Vertice','Norte S1','Este S1']
@@ -105,6 +107,61 @@ with p3:
     st.markdown('### Modelo matemático')
     st.latex(r'N_2=N_0+aN_1-bE_1')
     st.latex(r'E_2=E_0+bN_1+aE_1')
+    st.markdown('### Desarrollo del cálculo paso a paso')
+    st.caption('El desarrollo se actualiza con los puntos comunes ingresados en la pestaña Transformación. Se utiliza el mismo ajuste de mínimos cuadrados del motor matemático.')
+    try:
+        puntos_lab = leer_controles(controles)
+        resultado_lab = calcular_helmert(puntos_lab)
+        n_lab = len(puntos_lab)
+        st.markdown('#### Paso 1. Coordenadas de los puntos comunes')
+        st.dataframe(pd.DataFrame(puntos_lab, columns=C), hide_index=True, use_container_width=True)
+        st.markdown('#### Paso 2. Ecuaciones de observación')
+        st.latex(r'N_2=N_0+aN_1-bE_1')
+        st.latex(r'E_2=E_0+bN_1+aE_1')
+        st.write('Incógnitas: X = [N₀, E₀, a, b]ᵀ. Cada punto aporta dos ecuaciones.')
+        A_lab, L_lab = [], []
+        for nombre, n1, e1, n2, e2 in puntos_lab:
+            A_lab.extend(([1., 0., n1, -e1], [0., 1., e1, n1]))
+            L_lab.extend((n2, e2))
+        A_lab = np.array(A_lab, dtype=float)
+        L_lab = np.array(L_lab, dtype=float)
+        with st.expander('Ver matriz de diseño A y vector de observaciones L', expanded=True):
+            st.dataframe(pd.DataFrame(A_lab, columns=['N₀', 'E₀', 'a', 'b']), hide_index=True, use_container_width=True)
+            st.dataframe(pd.DataFrame({'Observación L (m)': L_lab}), hide_index=True, use_container_width=True)
+        st.markdown('#### Paso 3. Estimación por mínimos cuadrados')
+        st.latex(r'\hat X=\operatorname*{arg\,min}_X\|AX-L\|^2')
+        st.write('Se resuelve numéricamente mediante `numpy.linalg.lstsq`, como en `helmert.py`, sin invertir explícitamente AᵀA.')
+        st.dataframe(pd.DataFrame({'Parámetro':['N₀ (m)', 'E₀ (m)', 'a', 'b'],
+                                   'Resultado':[f"{resultado_lab['No']:.9f}", f"{resultado_lab['Eo']:.9f}", f"{resultado_lab['a']:.12f}", f"{resultado_lab['b']:.12f}"]}),
+                     hide_index=True, use_container_width=True)
+        st.markdown('#### Paso 4. Escala y rotación')
+        st.latex(r'k=\sqrt{a^2+b^2}\qquad\theta=\operatorname{atan2}(b,a)\qquad ppm=(k-1)\times10^6')
+        st.write(f"Escala k = **{resultado_lab['k']:.12f}**; rotación = **{resultado_lab['angulo']:.10f}°**; diferencia de escala = **{resultado_lab['ppm']:.3f} ppm**.")
+        st.markdown('#### Paso 5. Sustitución y comprobación punto por punto')
+        filas_lab=[]
+        for nombre, n1, e1, n2, e2 in puntos_lab:
+            n_calc, e_calc = transformar(n1, e1, resultado_lab)
+            filas_lab.append({'Vértice':nombre, 'N₂ observado (m)':n2, 'N₂ calculado (m)':n_calc,
+                             'vN = calc. − obs. (m)':n_calc-n2, 'E₂ observado (m)':e2,
+                             'E₂ calculado (m)':e_calc, 'vE = calc. − obs. (m)':e_calc-e2})
+        st.dataframe(pd.DataFrame(filas_lab).style.format(precision=6), hide_index=True, use_container_width=True)
+        with st.expander('Ver sustitución numérica para cada vértice'):
+            for nombre, n1, e1, n2, e2 in puntos_lab:
+                n_calc, e_calc = transformar(n1, e1, resultado_lab)
+                st.markdown(f'**{nombre}**')
+                st.code(f"N₂ = {resultado_lab['No']:.9f} + ({resultado_lab['a']:.12f} × {n1:.3f}) − ({resultado_lab['b']:.12f} × {e1:.3f}) = {n_calc:.6f} m\n"
+                        f"E₂ = {resultado_lab['Eo']:.9f} + ({resultado_lab['b']:.12f} × {n1:.3f}) + ({resultado_lab['a']:.12f} × {e1:.3f}) = {e_calc:.6f} m", language='text')
+        st.markdown('#### Paso 6. Residuos y grados de libertad')
+        st.latex(r'v=A\hat X-L\qquad gl=2n-4')
+        st.write(f"Puntos comunes: **{n_lab}**; observaciones: **{2*n_lab}**; incógnitas: **4**; grados de libertad: **{resultado_lab['gl']}**.")
+        if resultado_lab['gl'] > 0:
+            st.latex(r'\hat\sigma_0=\sqrt{\frac{v^Tv}{2n-4}}')
+            st.write(f"vᵀv = **{resultado_lab['vtv']:.10f} m²**; sigma cero = **{resultado_lab['sigma0']:.6f} m** (pesos unitarios).")
+        else:
+            st.info('Con dos puntos comunes, gl = 0: la transformación está exactamente determinada. No hay redundancia para estimar sigma cero ni evaluar la calidad del ajuste a partir de los residuos.')
+        st.caption('Las cifras mostradas están redondeadas para lectura; el programa calcula con precisión numérica completa. Verifica siempre unidades, proyección y calidad de los controles.')
+    except Exception as ex:
+        st.warning(f'No se puede mostrar el desarrollo hasta corregir los controles: {ex}')
     st.markdown('### Lista de verificación técnica')
     for texto in ['Identifiqué los sistemas, proyecciones y unidades','Verifiqué la correspondencia física de los vértices','Revisé la distribución de controles','Interpreté residuos y grados de libertad']:
         st.checkbox(texto)
