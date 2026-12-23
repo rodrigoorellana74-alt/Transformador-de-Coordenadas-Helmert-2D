@@ -12,6 +12,7 @@ h1,h2,h3 {color:#574332}
 [data-testid="stMetric"] {background:#f4f0e8; padding:12px; border-radius:10px}
 </style>""", unsafe_allow_html=True)
 st.title("🌐 Laboratorio Virtual de Geomensura")
+st.markdown("**Herramienta profesional + espacio de aprendizaje interactivo** · Versión web 1.1")
 st.caption("Módulo 01 · Transformación Helmert 2D · Uso académico · Rodrigo Orellana Ramírez, Ingeniero Geomensor")
 st.info("Esta herramienta ajusta una semejanza plana entre S1 y S2. No constituye por sí sola una transformación oficial de datum. Comprueba sistemas de referencia, unidades y calidad de controles.")
 
@@ -59,12 +60,19 @@ with t1:
         puntos=puntos_control(controles)
         p=calcular_helmert(puntos)
         st.success(f"Parámetros calculados con {len(puntos)} puntos comunes.")
-        c1,c2,c3,c4=st.columns(4)
-        c1.metric("Traslación Norte",f"{p['No']:.6f} m")
-        c2.metric("Traslación Este",f"{p['Eo']:.6f} m")
-        c3.metric("Rotación",f"{p['angulo']:.8f}°")
-        c4.metric("Escala",f"{p['k']:.10f}")
-        st.write(f"**a:** {p['a']:.12f} · **b:** {p['b']:.12f} · **Variación de escala:** {p['ppm']:.3f} ppm")
+        st.markdown("#### Parámetros de transformación")
+        tabla_parametros = pd.DataFrame([
+            ("Traslación Norte (N₀)", f"{p['No']:.6f}", "m"),
+            ("Traslación Este (E₀)", f"{p['Eo']:.6f}", "m"),
+            ("Coeficiente a", f"{p['a']:.12f}", "adimensional"),
+            ("Coeficiente b", f"{p['b']:.12f}", "adimensional"),
+            ("Factor de escala k", f"{p['k']:.12f}", "adimensional"),
+            ("Diferencia de escala", f"{p['ppm']:.3f}", "ppm"),
+            ("Rotación", f"{p['angulo']:.10f}", "grados")],
+            columns=["Parámetro", "Valor", "Unidad"])
+        st.dataframe(tabla_parametros, hide_index=True, use_container_width=True)
+        grados = abs(p['angulo']); gg=int(grados); mm=int((grados-gg)*60); ss=((grados-gg)*60-mm)*60
+        st.caption(f"Rotación GMS: {'−' if p['angulo'] < 0 else '+'}{gg}° {mm:02d}′ {ss:08.5f}″")
         st.subheader("2. Transformar puntos")
         uploaded=st.file_uploader("Importar puntos desde Excel (.xlsx)", type='xlsx')
         if uploaded is not None:
@@ -75,7 +83,10 @@ with t1:
                 imp=imp.iloc[:,:3].copy()
                 imp.columns=NEW_COLS
                 st.session_state.nuevos=imp
-                st.caption('Archivo leído. Los puntos importados se muestran abajo.')
+                st.caption('Archivo leído. Para sustituir la tabla, pulsa «Aplicar importación».')
+                if st.button('Aplicar importación', key='aplicar_importacion'):
+                    st.session_state.pop('editor_nuevos', None)
+                    st.rerun()
             except Exception as e:
                 st.error(f"No se pudo importar: {e}")
         nuevos=st.data_editor(st.session_state.nuevos, num_rows='dynamic', hide_index=True, use_container_width=True, key='editor_nuevos')
@@ -113,7 +124,13 @@ with t2:
             df=pd.DataFrame({'Vértice':[x[0] for x in puntos], 'vN (m)':residuos[:,0], 'vE (m)':residuos[:,1], 'Módulo (m)':np.linalg.norm(residuos,axis=1)})
             st.dataframe(df, hide_index=True, use_container_width=True)
             st.bar_chart(df.set_index('Vértice')[['vN (m)','vE (m)']])
+            peor=df.loc[df['Módulo (m)'].idxmax()]
+            st.info(f"Mayor residuo planimétrico: {peor['Vértice']} ({peor['Módulo (m)']:.5f} m). Revisar identificación, precisión y distribución antes de descartar un control.")
             st.caption('Residuo = coordenada calculada − observada. Un residuo elevado exige revisión, pero no demuestra por sí solo que el control sea erróneo.')
+        st.markdown("#### Distribución espacial de controles en S1")
+        controles_graf = pd.DataFrame([{'Vértice':q[0], 'Este S1':q[2], 'Norte S1':q[1]} for q in puntos])
+        st.scatter_chart(controles_graf, x='Este S1', y='Norte S1', size=100)
+        st.caption('Gráfico en coordenadas planas S1. La dispersión geométrica es relevante para interpretar la extrapolación del modelo.')
     except Exception as e:
         st.info(f"Completa controles válidos en la primera pestaña: {e}")
 
@@ -121,7 +138,13 @@ with t3:
     st.subheader('Aprender experimentando')
     st.markdown('**Experimento 1:** utiliza los dos controles del ejemplo. Observa que los grados de libertad son cero. Agrega un tercer punto común medido de forma independiente y compara los residuos.')
     st.markdown('**Experimento 2:** modifica ligeramente una coordenada de destino y observa cómo cambian los parámetros y residuos.')
+    st.markdown('**Experimento 3:** compara la solución usando controles cercanos entre sí frente a controles distribuidos alrededor del área de trabajo.')
     st.markdown('**Preguntas de reflexión:** ¿por qué dos controles no permiten detectar inconsistencias internas? ¿Qué efecto tiene una mala distribución geométrica de los puntos?')
+    st.markdown('### Lista de comprobación antes de usar resultados')
+    st.checkbox('He identificado datum, proyección y unidades de S1 y S2')
+    st.checkbox('He comprobado la correspondencia de los vértices comunes')
+    st.checkbox('He revisado la distribución geométrica de los controles')
+    st.checkbox('He interpretado residuos y grados de libertad')
     st.markdown('### Modelo de semejanza 2D')
     st.latex(r'N_2=N_0+aN_1-bE_1')
     st.latex(r'E_2=E_0+bN_1+aE_1')
