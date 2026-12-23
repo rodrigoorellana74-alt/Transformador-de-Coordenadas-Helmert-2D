@@ -6,159 +6,112 @@ import streamlit as st
 from helmert import calcular_helmert, transformar
 
 st.set_page_config(page_title="Laboratorio Virtual de Geomensura", page_icon="🌐", layout="wide")
-st.markdown("""<style>
-.block-container {padding-top:1.6rem; max-width:1250px}
-h1,h2,h3 {color:#574332}
-[data-testid="stMetric"] {background:#f4f0e8; padding:12px; border-radius:10px}
-</style>""", unsafe_allow_html=True)
+st.markdown("<style>.block-container{max-width:1200px;padding-top:1.4rem}h1,h2,h3{color:#574332}</style>",unsafe_allow_html=True)
 st.title("🌐 Laboratorio Virtual de Geomensura")
-st.markdown("**Herramienta profesional + espacio de aprendizaje interactivo** · Versión web 1.1")
-st.caption("Módulo 01 · Transformación Helmert 2D · Uso académico · Rodrigo Orellana Ramírez, Ingeniero Geomensor")
-st.info("Esta herramienta ajusta una semejanza plana entre S1 y S2. No constituye por sí sola una transformación oficial de datum. Comprueba sistemas de referencia, unidades y calidad de controles.")
+st.caption("Módulo 01 · Helmert 2D · Versión web 1.2 · Rodrigo Orellana Ramírez, Ingeniero Geomensor")
+st.info("Herramienta académica de semejanza plana S1 → S2. No reemplaza una transformación geodésica oficial de datum. Verifica proyección, unidades y calidad de controles.")
+C=['Vertice','Norte S1','Este S1','Norte S2','Este S2']
+T=['Vertice','Norte S1','Este S1']
+ORIGINAL=pd.DataFrame([['PR-BP3',5749.507,19548.540,7405377.625,519365.953],['AUX4',4340.350,19698.944,7403969.684,519516.603]],columns=C)
+# DATOS SIMULADOS, NO MEDICIONES REALES. Discrepancias deliberadas en S2.
+DIDACTICO=pd.DataFrame([['D-01',1000.,1000.,501500.012,400500.004],['D-02',1000.,2000.,501499.985,401500.009],['D-03',2000.,1000.,502500.008,400499.989],['D-04',2000.,2000.,502499.995,401499.998]],columns=C)
+if 'controles' not in st.session_state: st.session_state.controles=ORIGINAL.copy()
+if 'nuevos' not in st.session_state: st.session_state.nuevos=pd.DataFrame([['P-01',5000.,19700.]],columns=T)
 
-CONTROL_COLS = ["Vertice", "Norte S1", "Este S1", "Norte S2", "Este S2"]
-NEW_COLS = ["Vertice", "Norte S1", "Este S1"]
-EJEMPLO = pd.DataFrame([
-    ["PR-BP3", 5749.507, 19548.540, 7405377.625, 519365.953],
-    ["AUX4", 4340.350, 19698.944, 7403969.684, 519516.603]], columns=CONTROL_COLS)
+def leer_controles(df):
+    if len(df)<2: raise ValueError('Se requieren al menos dos controles.')
+    if df[C].isnull().any().any(): raise ValueError('Hay celdas incompletas.')
+    if df.Vertice.astype(str).str.strip().eq('').any() or df.Vertice.duplicated().any(): raise ValueError('Los nombres de los vértices deben ser únicos y no vacíos.')
+    nums=df[C[1:]].apply(pd.to_numeric,errors='raise').to_numpy(dtype=float)
+    if not np.isfinite(nums).all(): raise ValueError('Las coordenadas deben ser números finitos.')
+    return [(str(row.Vertice),*map(float,vals)) for row,vals in zip(df.itertuples(index=False),nums)]
 
-def tabla_vacia(cols):
-    return pd.DataFrame(columns=cols)
+def exportar(df):
+    out=io.BytesIO()
+    with pd.ExcelWriter(out,engine='openpyxl') as writer: df.to_excel(writer,index=False,sheet_name='Resultados Helmert 2D')
+    return out.getvalue()
 
-if 'controles' not in st.session_state:
-    st.session_state.controles = EJEMPLO.copy()
-if 'nuevos' not in st.session_state:
-    st.session_state.nuevos = pd.DataFrame([['P-01', 5000.0, 19700.0]], columns=NEW_COLS)
+def cambiar_ejemplo(df):
+    st.session_state.controles=df.copy()
+    st.session_state.pop('control_editor',None)
 
-def puntos_control(df):
-    if len(df) < 2:
-        raise ValueError("Ingresa al menos dos puntos comunes.")
-    if df[CONTROL_COLS].isnull().any().any():
-        raise ValueError("Completa todas las coordenadas de los controles.")
-    if df['Vertice'].astype(str).str.strip().eq('').any() or df['Vertice'].duplicated().any():
-        raise ValueError("Cada control debe tener un nombre único y no vacío.")
-    nums = df[CONTROL_COLS[1:]].apply(pd.to_numeric, errors='raise')
-    if not np.isfinite(nums.to_numpy(dtype=float)).all():
-        raise ValueError("Las coordenadas deben ser números finitos.")
-    return [(str(row['Vertice']), *[float(row[c]) for c in CONTROL_COLS[1:]]) for _, row in df.iterrows()]
-
-def excel_bytes(df):
-    b = io.BytesIO()
-    with pd.ExcelWriter(b, engine='openpyxl') as writer:
-        df.to_excel(writer, index=False, sheet_name='Resultados Helmert 2D')
-    return b.getvalue()
-
-t1,t2,t3,t4=st.tabs(["📐 Transformación", "📊 Análisis del ajuste", "🎓 Laboratorio académico", "📚 Manual y ayuda"])
-with t1:
-    st.subheader("1. Determinación de parámetros")
-    st.caption("Ingresa coordenadas de vértices comunes en ambos sistemas. Puedes editar, agregar o eliminar filas.")
-    controles=st.data_editor(st.session_state.controles, num_rows='dynamic', hide_index=True, use_container_width=True, key='editor_control')
-    if st.button("Cargar ejemplo original", key='ejemplo'):
-        st.session_state.controles=EJEMPLO.copy()
-        st.rerun()
+p1,p2,p3,p4=st.tabs(['📐 Transformación','📊 Análisis del ajuste','🎓 Laboratorio académico','📚 Manual y ayuda'])
+with p1:
+    st.subheader('1. Determinación de parámetros')
+    controles=st.data_editor(st.session_state.controles,key='control_editor',num_rows='dynamic',hide_index=True,use_container_width=True)
+    x,y=st.columns(2)
+    with x:
+        if st.button('Cargar ejemplo original (2 puntos)',use_container_width=True): cambiar_ejemplo(ORIGINAL);st.rerun()
+    with y:
+        if st.button('Cargar ejemplo didáctico (4 puntos simulados)',use_container_width=True): cambiar_ejemplo(DIDACTICO);st.rerun()
+    if set(controles.Vertice.astype(str))==set(DIDACTICO.Vertice):
+        st.warning('Ejemplo sintético con discrepancias centimétricas introducidas deliberadamente. No corresponde a observaciones reales.')
     try:
-        puntos=puntos_control(controles)
-        p=calcular_helmert(puntos)
-        st.success(f"Parámetros calculados con {len(puntos)} puntos comunes.")
-        st.markdown("#### Parámetros de transformación")
-        tabla_parametros = pd.DataFrame([
-            ("Traslación Norte (N₀)", f"{p['No']:.6f}", "m"),
-            ("Traslación Este (E₀)", f"{p['Eo']:.6f}", "m"),
-            ("Coeficiente a", f"{p['a']:.12f}", "adimensional"),
-            ("Coeficiente b", f"{p['b']:.12f}", "adimensional"),
-            ("Factor de escala k", f"{p['k']:.12f}", "adimensional"),
-            ("Diferencia de escala", f"{p['ppm']:.3f}", "ppm"),
-            ("Rotación", f"{p['angulo']:.10f}", "grados")],
-            columns=["Parámetro", "Valor", "Unidad"])
-        st.dataframe(tabla_parametros, hide_index=True, use_container_width=True)
-        grados = abs(p['angulo']); gg=int(grados); mm=int((grados-gg)*60); ss=((grados-gg)*60-mm)*60
-        st.caption(f"Rotación GMS: {'−' if p['angulo'] < 0 else '+'}{gg}° {mm:02d}′ {ss:08.5f}″")
-        st.subheader("2. Transformar puntos")
-        uploaded=st.file_uploader("Importar puntos desde Excel (.xlsx)", type='xlsx')
-        if uploaded is not None:
+        puntos=leer_controles(controles); r=calcular_helmert(puntos)
+        st.success(f'Parámetros calculados con {len(puntos)} puntos comunes.')
+        st.markdown('#### Parámetros de transformación')
+        tabla=pd.DataFrame([('Traslación Norte N₀',f"{r['No']:.6f}",'m'),('Traslación Este E₀',f"{r['Eo']:.6f}",'m'),('Coeficiente a',f"{r['a']:.12f}",''),('Coeficiente b',f"{r['b']:.12f}",''),('Factor de escala k',f"{r['k']:.12f}",''),('Diferencia de escala',f"{r['ppm']:.3f}",'ppm'),('Rotación',f"{r['angulo']:.10f}",'grados')],columns=['Parámetro','Valor','Unidad'])
+        st.dataframe(tabla,hide_index=True,use_container_width=True)
+        g=abs(r['angulo']);d=int(g);m=int((g-d)*60);sec=((g-d)*60-m)*60
+        st.caption(f"Rotación GMS: {'−' if r['angulo']<0 else '+'}{d}° {m:02d}′ {sec:08.5f}″")
+        st.subheader('2. Transformar puntos')
+        archivo=st.file_uploader('Importar Excel con encabezados: Vertice | Norte | Este',type=['xlsx'])
+        if archivo is not None:
             try:
-                imp=pd.read_excel(uploaded, engine='openpyxl')
-                if list(imp.columns[:3]) != ['Vertice','Norte','Este']:
-                    raise ValueError('La primera hoja debe comenzar con: Vertice | Norte | Este.')
-                imp=imp.iloc[:,:3].copy()
-                imp.columns=NEW_COLS
-                st.session_state.nuevos=imp
-                st.caption('Archivo leído. Para sustituir la tabla, pulsa «Aplicar importación».')
-                if st.button('Aplicar importación', key='aplicar_importacion'):
-                    st.session_state.pop('editor_nuevos', None)
+                imp=pd.read_excel(archivo,engine='openpyxl')
+                if list(imp.columns)!=['Vertice','Norte','Este']: raise ValueError('Encabezados requeridos: Vertice, Norte, Este.')
+                if st.button('Aplicar archivo Excel'):
+                    st.session_state.nuevos=imp.set_axis(T,axis=1)
+                    st.session_state.pop('nuevo_editor',None)
                     st.rerun()
-            except Exception as e:
-                st.error(f"No se pudo importar: {e}")
-        nuevos=st.data_editor(st.session_state.nuevos, num_rows='dynamic', hide_index=True, use_container_width=True, key='editor_nuevos')
+            except Exception as ex: st.error(str(ex))
+        nuevos=st.data_editor(st.session_state.nuevos,key='nuevo_editor',num_rows='dynamic',hide_index=True,use_container_width=True)
         if len(nuevos):
             try:
-                if nuevos[NEW_COLS].isnull().any().any():
-                    raise ValueError('Completa todas las celdas de los puntos a transformar.')
-                nums=nuevos[NEW_COLS[1:]].apply(pd.to_numeric, errors='raise').to_numpy(dtype=float)
-                if not np.isfinite(nums).all():
-                    raise ValueError('Solo se admiten coordenadas finitas.')
-                salida=nuevos.copy()
-                transformados=[transformar(n,e,p) for n,e in nums]
-                salida['Norte S2']=[v[0] for v in transformados]
-                salida['Este S2']=[v[1] for v in transformados]
-                st.dataframe(salida.style.format({c:'{:.4f}' for c in salida.columns if c != 'Vertice'}), hide_index=True, use_container_width=True)
-                st.download_button('⬇️ Descargar resultados Excel', excel_bytes(salida), file_name='resultados_helmert_2d.xlsx', mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
-            except Exception as e:
-                st.warning(f"Revisa los puntos a transformar: {e}")
-        else:
-            st.caption('Agrega al menos un punto para transformarlo.')
-    except Exception as e:
-        st.warning(f"Revisa los controles: {e}")
-
-with t2:
-    st.subheader("Residuos del ajuste")
+                if nuevos[T].isnull().any().any(): raise ValueError('Completa las filas.')
+                xy=nuevos[T[1:]].apply(pd.to_numeric,errors='raise').to_numpy(dtype=float)
+                if not np.isfinite(xy).all(): raise ValueError('Valores no finitos.')
+                salida=nuevos.copy(); vals=[transformar(n,e,r) for n,e in xy]
+                salida['Norte S2']=[v[0] for v in vals];salida['Este S2']=[v[1] for v in vals]
+                st.dataframe(salida,hide_index=True,use_container_width=True)
+                st.download_button('⬇️ Descargar resultados Excel',exportar(salida),file_name='resultados_helmert_2d.xlsx',mime='application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+            except Exception as ex: st.warning(f'Revisa puntos a transformar: {ex}')
+    except Exception as ex: st.warning(f'Revisa los controles: {ex}')
+with p2:
+    st.subheader('Análisis de residuos y geometría')
     try:
-        puntos=puntos_control(controles)
-        p=calcular_helmert(puntos)
-        st.write(f"**Grados de libertad:** {p['gl']}")
-        if p['gl']==0:
-            st.warning('Con dos puntos el sistema queda exactamente determinado. No existe redundancia para evaluar estadísticamente el ajuste.')
+        puntos=leer_controles(controles);r=calcular_helmert(puntos)
+        st.write(f"**Grados de libertad:** {r['gl']}")
+        if r['gl']==0: st.warning('Dos puntos: sistema exactamente determinado, sin redundancia para evaluar el ajuste.')
         else:
-            st.metric('Sigma cero (modelo de pesos unitarios)', f"{p['sigma0']:.6f} m")
-            residuos=p['residuos'].reshape(-1,2)
-            df=pd.DataFrame({'Vértice':[x[0] for x in puntos], 'vN (m)':residuos[:,0], 'vE (m)':residuos[:,1], 'Módulo (m)':np.linalg.norm(residuos,axis=1)})
-            st.dataframe(df, hide_index=True, use_container_width=True)
+            st.metric('Sigma cero (pesos unitarios)',f"{r['sigma0']:.6f} m")
+            v=r['residuos'].reshape(-1,2)
+            df=pd.DataFrame({'Vértice':[q[0] for q in puntos],'vN (m)':v[:,0],'vE (m)':v[:,1],'Módulo (m)':np.linalg.norm(v,axis=1)})
+            st.dataframe(df,hide_index=True,use_container_width=True)
             st.bar_chart(df.set_index('Vértice')[['vN (m)','vE (m)']])
-            peor=df.loc[df['Módulo (m)'].idxmax()]
-            st.info(f"Mayor residuo planimétrico: {peor['Vértice']} ({peor['Módulo (m)']:.5f} m). Revisar identificación, precisión y distribución antes de descartar un control.")
-            st.caption('Residuo = coordenada calculada − observada. Un residuo elevado exige revisión, pero no demuestra por sí solo que el control sea erróneo.')
-        st.markdown("#### Distribución espacial de controles en S1")
-        controles_graf = pd.DataFrame([{'Vértice':q[0], 'Este S1':q[2], 'Norte S1':q[1]} for q in puntos])
-        st.scatter_chart(controles_graf, x='Este S1', y='Norte S1', size=100)
-        st.caption('Gráfico en coordenadas planas S1. La dispersión geométrica es relevante para interpretar la extrapolación del modelo.')
-    except Exception as e:
-        st.info(f"Completa controles válidos en la primera pestaña: {e}")
-
-with t3:
-    st.subheader('Aprender experimentando')
-    st.markdown('**Experimento 1:** utiliza los dos controles del ejemplo. Observa que los grados de libertad son cero. Agrega un tercer punto común medido de forma independiente y compara los residuos.')
-    st.markdown('**Experimento 2:** modifica ligeramente una coordenada de destino y observa cómo cambian los parámetros y residuos.')
-    st.markdown('**Experimento 3:** compara la solución usando controles cercanos entre sí frente a controles distribuidos alrededor del área de trabajo.')
-    st.markdown('**Preguntas de reflexión:** ¿por qué dos controles no permiten detectar inconsistencias internas? ¿Qué efecto tiene una mala distribución geométrica de los puntos?')
-    st.markdown('### Lista de comprobación antes de usar resultados')
-    st.checkbox('He identificado datum, proyección y unidades de S1 y S2')
-    st.checkbox('He comprobado la correspondencia de los vértices comunes')
-    st.checkbox('He revisado la distribución geométrica de los controles')
-    st.checkbox('He interpretado residuos y grados de libertad')
-    st.markdown('### Modelo de semejanza 2D')
+            mayor=df.loc[df['Módulo (m)'].idxmax()]
+            st.info(f"Mayor residuo: {mayor['Vértice']} ({mayor['Módulo (m)']:.5f} m). No demuestra por sí solo que el control sea incorrecto.")
+        st.markdown('#### Distribución espacial de controles en S1')
+        ubic=pd.DataFrame({'Este S1':[q[2] for q in puntos],'Norte S1':[q[1] for q in puntos]})
+        st.scatter_chart(ubic,x='Este S1',y='Norte S1',size=100)
+        st.caption('Revisa distribución geométrica y calidad de coordenadas antes de extrapolar la transformación.')
+    except Exception as ex: st.warning(str(ex))
+with p3:
+    st.subheader('Laboratorio de aprendizaje')
+    st.markdown('**Experimento 1:** compara el ejemplo original (2 controles, gl = 0) con el didáctico simulado (4 controles, gl = 4). Observa sigma cero y residuos.')
+    st.markdown('**Experimento 2:** con los cuatro controles simulados, aumenta Norte S2 de D-04 en 0,05 m. Compara el ajuste y vuelve a cargar el ejemplo.')
+    st.markdown('**Experimento 3:** elimina D-03 y compara la solución con tres y cuatro puntos. ¿Qué cambia en los grados de libertad?')
+    st.caption('Datos sintéticos: transformación teórica sin rotación ni escala, con traslaciones N₀ = 500 500 m y E₀ = 399 500 m; se añadieron pequeñas discrepancias intencionales.')
+    st.markdown('### Modelo matemático')
     st.latex(r'N_2=N_0+aN_1-bE_1')
     st.latex(r'E_2=E_0+bN_1+aE_1')
-    st.latex(r'a=k\cos\theta,\quad b=k\sin\theta')
-    st.caption('Se estiman N₀, E₀, a y b por mínimos cuadrados ordinarios. Para proyectos reales, revisa unidades, precisión, proyección, datum y época cuando corresponda.')
-
-with t4:
-    st.subheader('Manual de usuario original · Versión 1.08')
+    st.markdown('### Lista de verificación técnica')
+    for texto in ['Identifiqué los sistemas, proyecciones y unidades','Verifiqué la correspondencia física de los vértices','Revisé la distribución de controles','Interpreté residuos y grados de libertad']:
+        st.checkbox(texto)
+with p4:
+    st.subheader('Manual de usuario Helmert 2D V1.08')
     manual=Path(__file__).with_name('Manual_de_Usuario_Helmert_2D_V1.08_editable.pdf')
-    if manual.exists():
-        st.download_button('📄 Descargar manual PDF', manual.read_bytes(), file_name=manual.name, mime='application/pdf')
-    else:
-        st.warning('Para habilitar la descarga, sube el PDF a la misma carpeta que app.py.')
-    st.markdown('**Flujo de trabajo:** puntos comunes → calcular parámetros → incorporar puntos S1 → transformar → revisar → exportar.')
-    st.markdown('**Excel de entrada:** primera hoja con encabezados exactos `Vertice`, `Norte`, `Este`, y coordenadas numéricas desde la segunda fila.')
-    st.markdown('**Nota:** el manual V1.08 documenta la aplicación de escritorio. Esta interfaz web puede diferir en botones y disposición.')
-    st.caption('Autor: Rodrigo Orellana Ramírez · Contacto: rodrigo.orellana@ingeodat.cl')
+    if manual.exists(): st.download_button('📄 Descargar manual PDF',manual.read_bytes(),file_name=manual.name,mime='application/pdf')
+    else: st.warning('Sube el PDF original a la misma carpeta que app.py para habilitar la descarga.')
+    st.write('Flujo: puntos comunes → parámetros → puntos S1 → transformación → revisión → Excel.')
+    st.caption('El manual original describe la aplicación de escritorio; los controles de la versión web pueden variar.')
